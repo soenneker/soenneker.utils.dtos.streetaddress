@@ -47,6 +47,6 @@
 
     <ItemGroup>
         <PackageReference Include="Soenneker.Dtos.StreetAddress" Version="11.0.560" />
-        <PackageReference Include="Soenneker.Extensions.Spans.Readonly.Chars" Version="11.0.170" />
+        <PackageReference Include="Soenneker.Extensions.Spans.Readonly.Chars" Version="11.0.172" />
     </ItemGroup>
 </Project>
