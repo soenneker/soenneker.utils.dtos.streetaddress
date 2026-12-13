@@ -37,7 +37,7 @@ public static class StreetAddressUtil
     {
         streetAddress = null;
 
-        if (string.IsNullOrWhiteSpace(address))
+        if (string.IsNullOrEmpty(address))
             return false;
 
         // Avoid scanning twice unless needed
@@ -57,15 +57,19 @@ public static class StreetAddressUtil
         if (partCount < 4)
             return false;
 
-        bool hasLine2 = !LooksLikeStateAndPostal(address[ranges[2]], address[ranges[3]]);
+        ReadOnlySpan<char> third = address[ranges[2]].Trim();
+        ReadOnlySpan<char> fourth = address[ranges[3]].Trim();
+        bool hasLine2 = third.Length != 2 || fourth.Length < 5;
+        if (hasLine2 && partCount < 5)
+            return false;
 
-        var idx = 0;
-
-        ReadOnlySpan<char> line1Span = address[ranges[idx++]].Trim();
-        ReadOnlySpan<char> line2Span = hasLine2 ? address[ranges[idx++]].Trim() : default;
-        ReadOnlySpan<char> citySpan = address[ranges[idx++]].Trim();
-        ReadOnlySpan<char> stateSpan = address[ranges[idx++]].Trim();
-        ReadOnlySpan<char> postalSpan = idx < partCount ? address[ranges[idx++]].Trim() : default;
+        int idx = hasLine2 ? 5 : 4;
+        ReadOnlySpan<char> line1Span = address[ranges[0]].Trim();
+        ReadOnlySpan<char> second = address[ranges[1]].Trim();
+        ReadOnlySpan<char> line2Span = hasLine2 ? second : default;
+        ReadOnlySpan<char> citySpan = hasLine2 ? third : second;
+        ReadOnlySpan<char> stateSpan = hasLine2 ? fourth : third;
+        ReadOnlySpan<char> postalSpan = hasLine2 ? address[ranges[4]].Trim() : fourth;
 
         if (line1Span.Length == 0 || citySpan.Length == 0 || stateSpan.Length == 0 || postalSpan.Length == 0)
             return false;
@@ -96,14 +100,6 @@ public static class StreetAddressUtil
         };
 
         return true;
-    }
-
-    private static bool LooksLikeStateAndPostal(ReadOnlySpan<char> state, ReadOnlySpan<char> postalCode)
-    {
-        state = state.Trim();
-        postalCode = postalCode.Trim();
-
-        return state.Length == 2 && postalCode.Length >= 5;
     }
 
     private static bool TryParseMultiLineAddress(ReadOnlySpan<char> address, out Soenneker.Dtos.StreetAddress.StreetAddress? streetAddress)
@@ -155,8 +151,6 @@ public static class StreetAddressUtil
         city = "";
         state = "";
         postalCode = "";
-
-        span = span.Trim();
 
         int lastSpace = span.LastIndexOf(' ');
         if (lastSpace <= 0 || lastSpace == span.Length - 1)
