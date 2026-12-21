@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.Contracts;
+using System.Threading;
 using Soenneker.Extensions.Spans.Readonly.Chars;
 
 namespace Soenneker.Utils.Dtos.StreetAddress;
@@ -10,7 +11,10 @@ namespace Soenneker.Utils.Dtos.StreetAddress;
 public static class StreetAddressUtil
 {
     private const int _maxCommaParts = 8;
-    private const int _maxLines = 6;
+    private const int _maxLines = 4;
+
+    // Limit reuse to the 676 possible uppercase ASCII pairs. Never cache arbitrary user text.
+    private static readonly string?[] _regionCodes = new string?[26 * 26];
 
     /// <summary>
     /// Parses a free-form U.S. street-address string into structured address components.
@@ -77,16 +81,19 @@ public static class StreetAddressUtil
         var line1 = line1Span.ToString();
         string? line2 = hasLine2 && line2Span.Length != 0 ? line2Span.ToString() : null;
         var city = citySpan.ToString();
-        var state = stateSpan.ToString();
+        var state = GetRegionCode(stateSpan);
         var postalCode = postalSpan.ToString();
 
         string? country = idx < partCount
             ? GetCountry(address[ranges[idx++]].Trim())
             : null;
 
-        string? additionalInfo = idx < partCount
-            ? address.JoinCommaSeparated(ranges, idx, partCount - idx)
-            : null;
+        string? additionalInfo = (partCount - idx) switch
+        {
+            <= 0 => null,
+            1 => address[ranges[idx]].Trim().ToString(),
+            _ => address.JoinCommaSeparated(ranges, idx, partCount - idx)
+        };
 
         streetAddress = new Soenneker.Dtos.StreetAddress.StreetAddress
         {
@@ -112,22 +119,12 @@ public static class StreetAddressUtil
         if (count < 3)
             return false;
 
-        ReadOnlySpan<char> line1Span = address[ranges[0]].Trim();
-        if (line1Span.Length == 0)
-            return false;
-
-        // Original behavior:
-        // - If count > 3 => line2 = parts[1]
-        // - Otherwise no line2
+        // SplitNonEmptyLineRanges has already trimmed both ends of each line.
         bool hasLine2 = count > 3;
-
-        ReadOnlySpan<char> line2Span = hasLine2 ? address[ranges[1]].Trim() : default;
-
-        ReadOnlySpan<char> cityStatePostalSpan = address[ranges[hasLine2 ? 2 : 1]].Trim();
-        ReadOnlySpan<char> countrySpan = address[ranges[hasLine2 ? 3 : 2]].Trim();
-
-        if (cityStatePostalSpan.Length == 0 || countrySpan.Length == 0)
-            return false;
+        ReadOnlySpan<char> line1Span = address[ranges[0]];
+        ReadOnlySpan<char> line2Span = hasLine2 ? address[ranges[1]] : default;
+        ReadOnlySpan<char> cityStatePostalSpan = address[ranges[hasLine2 ? 2 : 1]];
+        ReadOnlySpan<char> countrySpan = address[ranges[hasLine2 ? 3 : 2]];
 
         if (!TryExtractCityStatePostal(cityStatePostalSpan, out string city, out string state, out string postalCode))
             return false;
@@ -145,13 +142,27 @@ public static class StreetAddressUtil
         return true;
     }
 
+    private static string GetRegionCode(ReadOnlySpan<char> value)
+    {
+        if (value.Length != 2 || !char.IsAsciiLetterUpper(value[0]) || !char.IsAsciiLetterUpper(value[1]))
+            return value.ToString();
+
+        ref string? slot = ref _regionCodes[(value[0] - 'A') * 26 + (value[1] - 'A')];
+        string? cached = Volatile.Read(ref slot);
+        if (cached is not null)
+            return cached;
+
+        string code = value.ToString();
+        return Interlocked.CompareExchange(ref slot, code, null) ?? code;
+    }
+
     private static string? GetCountry(ReadOnlySpan<char> country) => country switch
     {
         "" => null,
         "US" => "US",
         "USA" => "USA",
         "United States" => "United States",
-        _ => country.ToString()
+        _ => GetRegionCode(country)
     };
 
     // Parses: "City ST 12345" where ST = 2 letters, postal len >= 5
@@ -178,11 +189,8 @@ public static class StreetAddressUtil
         if (stateSpan.Length != 2 || postalSpan.Length < 5 || citySpan.Length == 0)
             return false;
 
-        // If you want to enforce letters-only state codes cheaply:
-        // if (!char.IsLetter(stateSpan[0]) || !char.IsLetter(stateSpan[1])) return false;
-
         city = citySpan.ToString();
-        state = stateSpan.ToString();
+        state = GetRegionCode(stateSpan);
         postalCode = postalSpan.ToString();
         return true;
     }

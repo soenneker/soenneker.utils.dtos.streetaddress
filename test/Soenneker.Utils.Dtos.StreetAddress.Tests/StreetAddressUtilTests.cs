@@ -137,4 +137,35 @@ public class StreetAddressUtilTests : HostedUnitTest
         result.Country.Should().Be("USA");
         result.AdditionalInfo.Should().BeNull();
     }
+
+    [Test]
+    public void Region_codes_preserve_case_and_distinct_fields()
+    {
+        var mixed = StreetAddressUtil.Parse("1 St,City,tx,78701,Us, ");
+        mixed.State.Should().Be("tx");
+        mixed.Country.Should().Be("Us");
+        mixed.AdditionalInfo.Should().BeEmpty();
+
+        var multiline = StreetAddressUtil.Parse("  1 St  \r\n  Apt 2  \r\n  Austin TX 78701  \r\n  US  ");
+        multiline.Line1.Should().Be("1 St");
+        multiline.Line2.Should().Be("Apt 2");
+        multiline.City.Should().Be("Austin");
+        multiline.State.Should().Be("TX");
+    }
+
+    [Test]
+    public void Region_codes_are_reused_across_parallel_calls()
+    {
+        var states = new string?[128];
+        System.Threading.Tasks.Parallel.For(0, states.Length, i =>
+        {
+            states[i] = StreetAddressUtil.Parse("1 St,City,AB,12345,CA").State;
+        });
+
+        foreach (string? state in states)
+        {
+            state.Should().Be("AB");
+            state.Should().BeSameAs(states[0]);
+        }
+    }
 }
