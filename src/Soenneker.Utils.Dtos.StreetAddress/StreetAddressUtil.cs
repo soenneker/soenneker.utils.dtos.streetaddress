@@ -81,7 +81,7 @@ public static class StreetAddressUtil
         var postalCode = postalSpan.ToString();
 
         string? country = idx < partCount
-            ? address[ranges[idx++]].TrimToNull()
+            ? GetCountry(address[ranges[idx++]].Trim())
             : null;
 
         string? additionalInfo = idx < partCount
@@ -139,11 +139,20 @@ public static class StreetAddressUtil
             City = city,
             State = state,
             PostalCode = postalCode,
-            Country = countrySpan.ToString()
+            Country = GetCountry(countrySpan)
         };
 
         return true;
     }
+
+    private static string? GetCountry(ReadOnlySpan<char> country) => country switch
+    {
+        "" => null,
+        "US" => "US",
+        "USA" => "USA",
+        "United States" => "United States",
+        _ => country.ToString()
+    };
 
     // Parses: "City ST 12345" where ST = 2 letters, postal len >= 5
     private static bool TryExtractCityStatePostal(ReadOnlySpan<char> span, out string city, out string state, out string postalCode)
